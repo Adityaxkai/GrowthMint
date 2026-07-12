@@ -337,23 +337,17 @@ export default function SupercarScene() {
     "/textures/earth_clouds.png",
   ]);
 
-  // Definition for 12 satellites and planes
+  // Definition for 6 optimized satellites and planes (reduced from 12 to save rendering bandwidth)
   const orbits = useMemo(() => [
     // Planes (lower, faster orbits)
     { rX: 2.3, rZ: 2.3, speed: 0.42, tiltX: 0.6,  tiltY: 0.2,  tiltZ: 0.4,  color: "#ff3366", isPlane: true },
     { rX: 2.4, rZ: 2.4, speed: -0.38, tiltX: -0.5, tiltY: 0.8,  tiltZ: -0.2, color: "#00ff88", isPlane: true },
     { rX: 2.2, rZ: 2.2, speed: 0.46, tiltX: 0.2,  tiltY: -0.9, tiltZ: 0.7,  color: "#00aaff", isPlane: true },
-    { rX: 2.5, rZ: 2.5, speed: -0.40, tiltX: 0.9,  tiltY: 0.4,  tiltZ: -0.8, color: "#ffff33", isPlane: true },
-    { rX: 2.35,rZ: 2.35,speed: 0.45, tiltX: -0.8, tiltY: -0.5, tiltZ: 0.3,  color: "#ffaa00", isPlane: true },
 
     // Satellites (higher, wider orbits)
     { rX: 3.4, rZ: 3.4, speed: 0.22, tiltX: 0.4,  tiltY: 1.2,  tiltZ: 0.2,  color: "#00ffff", isPlane: false },
     { rX: 3.8, rZ: 3.8, speed: -0.18, tiltX: -0.3, tiltY: -0.7, tiltZ: 0.6,  color: "#ff00ff", isPlane: false },
-    { rX: 3.6, rZ: 3.6, speed: 0.25, tiltX: 0.8,  tiltY: -0.3, tiltZ: -0.5, color: "#00ff66", isPlane: false },
-    { rX: 4.1, rZ: 4.1, speed: -0.15, tiltX: -0.6, tiltY: 0.9,  tiltZ: 0.1,  color: "#3b82f6", isPlane: false },
     { rX: 3.9, rZ: 3.9, speed: 0.20, tiltX: 1.1,  tiltY: -1.0, tiltZ: -0.9, color: "#f59e0b", isPlane: false },
-    { rX: 3.5, rZ: 3.5, speed: -0.24, tiltX: 0.5,  tiltY: 0.5,  tiltZ: 0.5,  color: "#ec4899", isPlane: false },
-    { rX: 4.3, rZ: 4.3, speed: 0.16, tiltX: -0.9, tiltY: 0.2,  tiltZ: -0.4, color: "#a855f7", isPlane: false },
   ], []);
 
   // Generate glowing grid points on the Earth's surface

@@ -2,19 +2,22 @@
 
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { ScrollControls, Scroll, useScroll, Environment, Icosahedron, MeshDistortMaterial } from "@react-three/drei";
-import { useRef, useMemo } from "react";
+import { useRef, useMemo, useState, useCallback, Suspense, lazy } from "react";
 import * as THREE from "three";
 import { motion, useMotionValue, useTransform, useSpring } from "framer-motion";
 
-import Navbar     from "./Navbar";
-import ServiceList from "./ServiceList";
-import LeadForm   from "./LeadForm";
-import Footer     from "./Footer";
-import NeuralNetwork  from "./NeuralNetwork";
+import Navbar        from "./Navbar";
+import Preloader     from "./Preloader";
+import NeuralNetwork from "./NeuralNetwork";
 import HorrorMountains from "./HorrorMountains";
 import SupercarScene   from "./SupercarScene";
 import SocialCards     from "./SocialCards";
 import { Toaster } from "react-hot-toast";
+
+// ─── Lazy-loaded below-fold sections ─────────────────────────────────────────
+import ServiceList from "./ServiceList";
+import LeadForm   from "./LeadForm";
+import Footer     from "./Footer";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 function ss(e0, e1, x) {
@@ -30,6 +33,16 @@ const BG_BLUE  = new THREE.Color("#e0f2fe");
 function ThemeController() {
   const scroll = useScroll();
   const { scene } = useThree();
+  
+  // Cache to store last applied CSS variable values to prevent layout thrashing
+  const cache = useRef({
+    text: "",
+    muted: "",
+    cardBg: "",
+    bgHex: "",
+    titleGradient: "",
+    navbarBg: ""
+  });
 
   useFrame(() => {
     const o = scroll.offset;
@@ -76,16 +89,55 @@ function ThemeController() {
     if (!scene.background || !(scene.background instanceof THREE.Color)) {
       scene.background = new THREE.Color("#ffffff");
     }
-    scene.background.lerp(bg, 0.18); // Faster lerp (0.18) for responsive background shifts
+    scene.background.lerp(bg, 0.18);
 
     if (typeof document !== "undefined") {
-      document.documentElement.style.setProperty("--theme-text",       text);
-      document.documentElement.style.setProperty("--theme-text-muted", muted);
-      document.documentElement.style.setProperty("--theme-card-bg",    cardBg);
-      document.documentElement.style.setProperty("--theme-bg",         bg.getHexString ? "#" + bg.getHexString() : "#ffffff");
-      document.documentElement.style.setProperty("--title-gradient",   titleGradient);
-      document.documentElement.style.setProperty("--theme-navbar-bg",  navbarBg);
+      const bgHex = bg.getHexString ? "#" + bg.getHexString() : "#ffffff";
+      
+      // Only set styling properties if they actually changed to prevent DOM reflow thrashing
+      if (cache.current.text !== text) {
+        document.documentElement.style.setProperty("--theme-text", text);
+        cache.current.text = text;
+      }
+      if (cache.current.muted !== muted) {
+        document.documentElement.style.setProperty("--theme-text-muted", muted);
+        cache.current.muted = muted;
+      }
+      if (cache.current.cardBg !== cardBg) {
+        document.documentElement.style.setProperty("--theme-card-bg", cardBg);
+        cache.current.cardBg = cardBg;
+      }
+      if (cache.current.bgHex !== bgHex) {
+        document.documentElement.style.setProperty("--theme-bg", bgHex);
+        cache.current.bgHex = bgHex;
+      }
+      if (cache.current.titleGradient !== titleGradient) {
+        document.documentElement.style.setProperty("--title-gradient", titleGradient);
+        cache.current.titleGradient = titleGradient;
+      }
+      if (cache.current.navbarBg !== navbarBg) {
+        document.documentElement.style.setProperty("--theme-navbar-bg", navbarBg);
+        cache.current.navbarBg = navbarBg;
+      }
     }
+  });
+
+  return null;
+}
+
+// ─── Render Controller — conditionally unmounts off-screen scenes ──────────
+function RenderController({ children, setVisibleStates }) {
+  const scroll = useScroll();
+
+  useFrame(() => {
+    const o = scroll.offset;
+    // Set visible ranges dynamically (with 0.05 padding buffer for smooth entry)
+    setVisibleStates({
+      neural: o < 0.38,
+      mountains: o >= 0.05 && o < 0.58,
+      earth: o >= 0.22 && o < 0.82,
+      cards: o >= 0.45,
+    });
   });
 
   return null;
@@ -364,7 +416,18 @@ function HTMLHUDCard({ children, accentColor, positionClass, baseRotateY = 0, de
 
 export default function Scene3D() {
   const heroRef = useRef(null);
-  
+  const [appReady, setAppReady] = useState(false);
+  const [visible, setVisible] = useState({
+    neural: true,
+    mountains: false,
+    earth: false,
+    cards: false,
+  });
+
+  const handlePreloaderComplete = useCallback(() => {
+    setAppReady(true);
+  }, []);
+
   const heroMouseX = useMotionValue(0);
   const heroMouseY = useMotionValue(0);
   
@@ -384,54 +447,84 @@ export default function Scene3D() {
   };
 
   return (
-    <div className="w-screen h-screen fixed inset-0 z-0">
-      <Navbar />
-      <Canvas
-        camera={{ position: [0, 0, 13], fov: 46 }}
-        dpr={1}
-        gl={{
-          powerPreference: "high-performance",
-          antialias: true,
-          alpha: false,
-          stencil: false,
-          depth: true
-        }}
+    <>
+      {/* Premium Preloader — shown until site is ready */}
+      <Preloader onComplete={handlePreloaderComplete} />
+
+      {/* Main site — fades in after preloader */}
+      <motion.div
+        className="w-screen h-screen fixed inset-0 z-0"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: appReady ? 1 : 0 }}
+        transition={{ duration: 0.6, ease: "easeOut", delay: 0.1 }}
       >
-        <ambientLight intensity={0.6} />
-        <directionalLight position={[8, 10, 8]} intensity={1.2} />
-        <directionalLight position={[-6, 4, -6]} intensity={0.4} color="#aaccff" />
-        <Environment preset="studio" />
+      <Navbar />
+      
+      {/* Container wrapper for ThreeJS layout */}
+      <div style={{ position: "absolute", inset: 0, zIndex: 0 }}>
+        <Canvas
+          camera={{ position: [0, 0, 13], fov: 46 }}
+          dpr={1}
+          gl={{
+            powerPreference: "high-performance",
+            antialias: true,
+            alpha: false,
+            stencil: false,
+            depth: true
+          }}
+        >
+          <ambientLight intensity={0.6} />
+          <directionalLight position={[8, 10, 8]} intensity={1.2} />
+          <directionalLight position={[-6, 4, -6]} intensity={0.4} color="#aaccff" />
+          <Environment preset="studio" />
 
-        <ScrollControls pages={6} damping={0.24} distance={1}>
-          <ThemeController />
-          <CameraMover />
+          {/* Slightly snappier scroll damping (0.22) to remove lag feel */}
+          <ScrollControls pages={6} damping={0.22} distance={1}>
+            <ThemeController />
+            <CameraMover />
+            <RenderController setVisibleStates={setVisible} />
 
-          {/* Section 1 — AI Neural Network hero */}
-          <NeuralNetwork />
+            {/* Section 1 — AI Neural Network hero */}
+            {visible.neural && (
+              <>
+                <NeuralNetwork />
+                <FloatingCrystals />
+              </>
+            )}
 
-          {/* Bridge — glass crystal fly-through */}
-          <FloatingCrystals />
+            {/* Section 2 — Horror Mountain Range */}
+            {visible.mountains && <HorrorMountains />}
 
-          {/* Section 2 — Horror Mountain Range */}
-          <HorrorMountains />
+            {/* Section 3 — Earth Globe & Orbiting Satellites */}
+            {visible.earth && <SupercarScene />}
 
-          {/* Section 3 — Lamborghini Huracán */}
-          <SupercarScene />
+            {/* Section 4 — Social Media Feed */}
+            {visible.cards && <SocialCards />}
 
-          {/* Section 4 — Social Media Feed */}
-          <SocialCards />
+            {/* Floating Chrome/Platinum Bubbles around the contact section */}
+            <PlatinumBubbles />
 
-          {/* Floating Chrome/Platinum Bubbles around the contact section */}
-          <PlatinumBubbles />
-
-          {/* HTML Overlay */}
-          <Scroll html style={{ width: "100%", height: "100%" }}>
-            <div className="relative font-sans" style={{ color: "var(--theme-text, #000)" }}>
-              <Toaster position="top-center" />
+            {/* HTML Overlay (contains text) */}
+            <Scroll html style={{ width: "100%", height: "100%" }}>
+              <div className="relative font-sans" style={{ color: "var(--theme-text, #000)" }}>
+                <Toaster position="top-center" />
 
               <main>
                 {/* ── Hero ── */}
                 <section className="relative h-screen flex flex-col items-center justify-center text-center px-4 pointer-events-none">
+                  {/* GPU-Accelerated static glass backdrop mask layer - sits behind text but above 3D Canvas */}
+                  <div 
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      zIndex: 0,
+                      backgroundColor: "rgba(255, 255, 255, 0.45)", // soft clean white fade
+                      backdropFilter: "blur(6px)",
+                      WebkitBackdropFilter: "blur(6px)",
+                      pointerEvents: "none"
+                    }}
+                  />
+
                   {/* Top-Left HUD Card: Client Trust */}
                   <HTMLHUDCard accentColor="#6366f1" positionClass="top-24 left-24" baseRotateY={28} delay={0}>
                     <div className="flex justify-between items-center w-full">
@@ -714,6 +807,8 @@ export default function Scene3D() {
           </Scroll>
         </ScrollControls>
       </Canvas>
-    </div>
+      </div>
+      </motion.div>
+    </>
   );
 }

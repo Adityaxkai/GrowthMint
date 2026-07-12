@@ -38,44 +38,36 @@ function makeMountain(w, d, ws, ds, freq, amp) {
 }
 
 function Particles({ count, pointsRef }) {
-  const localRef = useRef();
-  const ref = pointsRef || localRef;
+  const ref = pointsRef || useRef();
+  
+  // Pre-generate static ash cloud positions
   const data = useMemo(() => {
     const p = new Float32Array(count * 3);
-    const v = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
-      p[i*3]   = (Math.random() - 0.5) * 70;
-      p[i*3+1] = (Math.random() - 0.5) * 20;
-      p[i*3+2] = (Math.random() - 0.5) * 45;
-      v[i*3]   = (Math.random() - 0.5) * 0.008;
-      v[i*3+1] = 0.012 + Math.random() * 0.025;
-      v[i*3+2] = (Math.random() - 0.5) * 0.008;
+      p[i*3]   = (Math.random() - 0.5) * 80;
+      p[i*3+1] = (Math.random() - 0.5) * 30;
+      p[i*3+2] = (Math.random() - 0.5) * 50;
     }
-    return { p, v };
+    return p;
   }, [count]);
 
   const geo = useMemo(() => {
     const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.Float32BufferAttribute(data.p, 3));
+    g.setAttribute("position", new THREE.Float32BufferAttribute(data, 3));
     return g;
   }, [data]);
 
-  useFrame(() => {
-    if (!ref.current) return;
-    const attr = ref.current.geometry.attributes.position;
-    for (let i = 0; i < count; i++) {
-      data.p[i*3]   += data.v[i*3];
-      data.p[i*3+1] += data.v[i*3+1];
-      data.p[i*3+2] += data.v[i*3+2];
-      if (data.p[i*3+1] > 16) data.p[i*3+1] = -12;
-      attr.setXYZ(i, data.p[i*3], data.p[i*3+1], data.p[i*3+2]);
+  // Slowly drift and rotate the particles using GPU transform instead of updating 900 coordinates on CPU
+  useFrame((state) => {
+    if (ref.current) {
+      ref.current.rotation.y = state.clock.elapsedTime * 0.035;
+      ref.current.position.y = Math.sin(state.clock.elapsedTime * 0.2) * 1.5;
     }
-    attr.needsUpdate = true;
   });
 
   return (
     <points ref={ref} geometry={geo}>
-      <pointsMaterial color="#777777" size={0.055} transparent opacity={0.45} sizeAttenuation />
+      <pointsMaterial color="#777777" size={0.06} transparent opacity={0.45} sizeAttenuation />
     </points>
   );
 }

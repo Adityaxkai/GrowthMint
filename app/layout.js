@@ -16,13 +16,19 @@ export const metadata = {
   description: "We build 3D Web Apps, Brands, and Growth.",
 };
 
+import ScrollProvider from "../components/ScrollProvider";
+
 export default function RootLayout({ children }) {
   return (
     <html
       lang="en"
       className={`${inter.variable} ${outfit.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full flex flex-col">
+        <ScrollProvider>
+          {children}
+        </ScrollProvider>
+      </body>
     </html>
   );
 }
