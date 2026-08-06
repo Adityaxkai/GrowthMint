@@ -33,11 +33,6 @@ function NeuralCore({ groupRef }) {
     return e;
   }, [nodes]);
 
-  const pulses = useMemo(() =>
-    edges.map(() => ({ t: Math.random(), speed: 0.18 + Math.random() * 0.4, active: Math.random() > 0.3 })),
-    [edges]);
-  const pulseRefs = useRef([]);
-
   const lineGeo = useMemo(() => {
     const pos = [];
     edges.forEach(([ai, bi]) => {
@@ -49,15 +44,6 @@ function NeuralCore({ groupRef }) {
     return g;
   }, [nodes, edges]);
 
-  useFrame((_, delta) => {
-    pulses.forEach((p, i) => {
-      if (!p.active) return;
-      p.t = (p.t + p.speed * delta) % 1;
-      const ref = pulseRefs.current[i];
-      if (ref) ref.position.lerpVectors(nodes[edges[i][0]], nodes[edges[i][1]], p.t);
-    });
-  });
-
   return (
     <group ref={groupRef}>
       {/* Connection web */}
@@ -65,32 +51,17 @@ function NeuralCore({ groupRef }) {
         <lineBasicMaterial color="#556677" transparent opacity={0.28} />
       </lineSegments>
  
-      {/* Platinum bubble nodes — wobbly graphite chrome beads */}
+      {/* Platinum bubble nodes — graphite chrome beads */}
       {nodes.map((pos, i) => (
         <mesh key={i} position={pos}>
-          <sphereGeometry args={[0.14, 24, 24]} />
-          <MeshDistortMaterial
-            color="#a0a0a0"        // Darker graphite/silver metal
-            distort={0.4}
-            speed={2.2}
-            roughness={0.08}
-            metalness={1.0}
-            transmission={0.0}
-            envMapIntensity={1.5}  // Muted reflection highlights
-            transparent={false}
+          <sphereGeometry args={[0.14, 12, 12]} />
+          <meshStandardMaterial
+            color="#a0a0a0"
+            roughness={0.15}
+            metalness={0.9}
           />
         </mesh>
       ))}
- 
-      {/* Pulse travellers — matte gray steel beads */}
-      {edges.map((_, i) =>
-        pulses[i].active ? (
-          <mesh key={`p${i}`} ref={el => (pulseRefs.current[i] = el)}>
-            <sphereGeometry args={[0.08, 6, 6]} />
-            <meshStandardMaterial color="#64748b" roughness={0.3} metalness={0.8} />
-          </mesh>
-        ) : null
-      )}
     </group>
   );
 }
@@ -121,45 +92,29 @@ const GEM_DEFS = [
     color: "#a4adb9", emissive: "#000000", metalness: 1.0, roughness: 0.09, geo: "octahedron", geoArgs: [0.35, 0] },
 ];
 
-function PremiumGem({ distance, speed, startAngle, yOff, orbitTilt, color, emissive, geo, geoArgs, scrollRef }) {
-  const ref = useRef();
-  const angle = useRef(startAngle);
-
-  useFrame((state, delta) => {
-    if (!ref.current) return;
-    const heroProgress = scrollRef?.current ?? 0;
-    // Orbit speed increases as user scrolls
-    angle.current += speed * delta * (1 + heroProgress * 2.5);
-
-    const x = Math.cos(angle.current) * distance;
-    const baseZ = Math.sin(angle.current) * distance;
-    const y = yOff + baseZ * Math.sin(orbitTilt) + Math.sin(state.clock.elapsedTime * 0.4 + startAngle) * 0.3;
-    const z = baseZ * Math.cos(orbitTilt);
-    ref.current.position.set(x, y, z);
-
-    // Tumble speed also increases on scroll
-    const spin = 1 + heroProgress * 2;
-    ref.current.rotation.x += delta * 1.2 * spin;
-    ref.current.rotation.y += delta * 1.8 * spin;
-    ref.current.rotation.z += delta * 0.8 * spin;
-  });
-
+function PremiumGem({ distance, speed, startAngle, yOff, orbitTilt, color, emissive, geo, geoArgs }) {
   const GeomComp = geo === "octahedron"
     ? <octahedronGeometry args={geoArgs} />
     : <icosahedronGeometry args={geoArgs} />;
 
+  const x = Math.cos(startAngle) * distance;
+  const baseZ = Math.sin(startAngle) * distance;
+  const y = yOff + baseZ * Math.sin(orbitTilt);
+  const z = baseZ * Math.cos(orbitTilt);
+
+  // Unique static tilt
+  const rotX = startAngle;
+  const rotY = startAngle * 1.5;
+
   return (
-    <mesh ref={ref}>
+    <mesh position={[x, y, z]} rotation={[rotX, rotY, 0]}>
       {GeomComp}
-      <meshPhysicalMaterial
+      <meshStandardMaterial
         color={color}
         emissive={emissive}
         emissiveIntensity={0.0}
-        metalness={0.96}
-        roughness={0.06}
-        clearcoat={1.0}
-        clearcoatRoughness={0.02}
-        envMapIntensity={1.5}
+        metalness={0.9}
+        roughness={0.15}
       />
     </mesh>
   );
@@ -200,21 +155,7 @@ export default function NeuralNetwork() {
       );
     }
 
-    if (groupRef.current) {
-      // Rotation speed accelerates the more you scroll
-      groupRef.current.rotation.y += delta * (0.18 + heroProgress * 0.55);
-    }
 
-    // Pulsing key light — pulses faster on scroll
-    if (lightRef.current) {
-      lightRef.current.intensity =
-        3.5 + Math.sin(state.clock.elapsedTime * (1.8 + heroProgress * 3)) * (0.8 + heroProgress * 1.2);
-    }
-    // Warm fill orbits faster on scroll
-    if (light2Ref.current) {
-      const a = state.clock.elapsedTime * (0.25 + heroProgress * 0.6);
-      light2Ref.current.position.set(Math.cos(a) * 8, 3, Math.sin(a) * 8);
-    }
   });
 
   return (
@@ -224,12 +165,6 @@ export default function NeuralNetwork() {
       <pointLight ref={lightRef} position={[0, 0, 0]} color="#00ddff" intensity={3.5} distance={20} />
       {/* Orbiting warm fill */}
       <pointLight ref={light2Ref} position={[8, 3, 0]} color="#ffaa44" intensity={4.0} distance={22} />
-      {/* Cool blue rim from behind */}
-      <pointLight position={[0, -2, -10]} color="#2244ff" intensity={3.5} distance={24} />
-      {/* White top fill */}
-      <pointLight position={[0, 10, 4]} color="#ffffff" intensity={2.5} distance={26} />
-      {/* Rose accent */}
-      <pointLight position={[-8, 0, 4]} color="#ff4488" intensity={2.0} distance={18} />
 
       {/* ── Neural core (chrome) ── */}
       <NeuralCore groupRef={groupRef} />

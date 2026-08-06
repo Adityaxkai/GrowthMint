@@ -123,39 +123,104 @@ function PostCard({ finalX, finalY, finalZ, fromSide, platIndex, delay, tiltY })
   );
 }
 
+// Custom shader material for GPU-accelerated heart particles
+const HeartShaderMaterial = {
+  uniforms: {
+    uTime: { value: 0 },
+    uColor: { value: new THREE.Color("#ff3355") },
+  },
+  vertexShader: `
+    uniform float uTime;
+    attribute float aSpeed;
+    attribute float aOffsetY;
+    varying float vOpacity;
+    void main() {
+      vec3 pos = position;
+      
+      // Calculate animated Y position
+      // Initial Y offset + speed * uTime, wrapped between -5.0 and 5.0
+      float range = 10.0;
+      float halfRange = 5.0;
+      float animatedY = aOffsetY + uTime * aSpeed;
+      pos.y = mod(animatedY + halfRange, range) - halfRange;
+      
+      // Fade out near the top
+      vOpacity = 1.0 - smoothstep(2.5, 5.0, pos.y);
+      
+      vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
+      gl_Position = projectionMatrix * mvPosition;
+      
+      // Size attenuation
+      gl_PointSize = 12.0 / -mvPosition.z;
+    }
+  `,
+  fragmentShader: `
+    uniform vec3 uColor;
+    varying float vOpacity;
+    void main() {
+      // Draw a soft circle particle
+      float dist = distance(gl_PointCoord, vec2(0.5));
+      if (dist > 0.5) discard;
+      float alpha = smoothstep(0.5, 0.1, dist) * vOpacity * 0.7;
+      gl_FragColor = vec4(uColor, alpha);
+    }
+  `,
+};
+
 // ─── Heart particles ──────────────────────────────────────────────────────────
 function HeartParticles() {
   const ref = useRef();
-  const data = useMemo(() => {
-    const n = 140;
-    const p = new Float32Array(n * 3);
-    const v = new Float32Array(n);
-    for (let i = 0; i < n; i++) {
-      p[i*3]   = (Math.random() - 0.5) * 18;
-      p[i*3+1] = (Math.random() - 0.5) * 10;
-      p[i*3+2] = (Math.random() - 0.5) * 5;
-      v[i]     = 0.015 + Math.random() * 0.03;
+  const materialRef = useRef();
+  const count = 140;
+
+  // Generate static geometry attributes once
+  const [geometry, uniforms] = useMemo(() => {
+    const geo = new THREE.BufferGeometry();
+    const positions = new Float32Array(count * 3);
+    const speeds = new Float32Array(count);
+    const offsets = new Float32Array(count);
+
+    for (let i = 0; i < count; i++) {
+      // X coordinate
+      positions[i * 3] = (Math.random() - 0.5) * 18;
+      // Y coordinate (initial position)
+      positions[i * 3 + 1] = 0;
+      // Z coordinate
+      positions[i * 3 + 2] = (Math.random() - 0.5) * 5;
+
+      // Custom attributes
+      speeds[i] = 0.9 + Math.random() * 1.8; // speed
+      offsets[i] = (Math.random() - 0.5) * 10; // initial offset Y
     }
-    return { p, v, n };
+
+    geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute("aSpeed", new THREE.BufferAttribute(speeds, 1));
+    geo.setAttribute("aOffsetY", new THREE.BufferAttribute(offsets, 1));
+
+    const uniformsObj = THREE.UniformsUtils.clone(HeartShaderMaterial.uniforms);
+
+    return [geo, uniformsObj];
   }, []);
-  const geo = useMemo(() => {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.Float32BufferAttribute(data.p, 3));
-    return g;
-  }, [data]);
-  useFrame(() => {
-    if (!ref.current) return;
-    const a = ref.current.geometry.attributes.position;
-    for (let i = 0; i < data.n; i++) {
-      data.p[i*3+1] += data.v[i];
-      if (data.p[i*3+1] > 8) data.p[i*3+1] = -8;
-      a.setXYZ(i, data.p[i*3], data.p[i*3+1], data.p[i*3+2]);
+
+  useFrame((state) => {
+    if (materialRef.current) {
+      materialRef.current.uniforms.uTime.value = state.clock.elapsedTime;
     }
-    a.needsUpdate = true;
   });
+
   return (
-    <points ref={ref} geometry={geo}>
-      <pointsMaterial color="#ff3355" size={0.1} transparent opacity={0.7} sizeAttenuation />
+    <points ref={ref} geometry={geometry}>
+      <shaderMaterial
+        ref={materialRef}
+        args={[{
+          uniforms,
+          vertexShader: HeartShaderMaterial.vertexShader,
+          fragmentShader: HeartShaderMaterial.fragmentShader,
+          transparent: true,
+          depthWrite: false,
+          blending: THREE.NormalBlending,
+        }]}
+      />
     </points>
   );
 }
@@ -180,7 +245,7 @@ function PlatformOrb({ color, radius, speed, startAngle }) {
   });
   return (
     <mesh ref={ref} scale={0}>
-      <sphereGeometry args={[0.3, 20, 20]} />
+      <sphereGeometry args={[0.3, 10, 10]} />
       <meshStandardMaterial color={color} emissive={color} emissiveIntensity={1.8} />
     </mesh>
   );

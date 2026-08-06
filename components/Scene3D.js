@@ -2,17 +2,13 @@
 
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { ScrollControls, Scroll, useScroll, Environment, Icosahedron, MeshDistortMaterial } from "@react-three/drei";
-import { useRef, useMemo, useState, useCallback, Suspense, lazy } from "react";
+import { useRef, useMemo, useState, useEffect, useCallback, Suspense, lazy } from "react";
 import * as THREE from "three";
 import { motion, useMotionValue, useTransform, useSpring } from "framer-motion";
 
 import Navbar        from "./Navbar";
-import Preloader     from "./Preloader";
-import NeuralNetwork from "./NeuralNetwork";
-import HorrorMountains from "./HorrorMountains";
-import SupercarScene   from "./SupercarScene";
-import SocialCards     from "./SocialCards";
 import { Toaster } from "react-hot-toast";
+import ParticleNetwork from "./ParticleNetwork";
 
 // ─── Lazy-loaded below-fold sections ─────────────────────────────────────────
 import ServiceList from "./ServiceList";
@@ -92,8 +88,6 @@ function ThemeController() {
     scene.background.lerp(bg, 0.18);
 
     if (typeof document !== "undefined") {
-      const bgHex = bg.getHexString ? "#" + bg.getHexString() : "#ffffff";
-      
       // Only set styling properties if they actually changed to prevent DOM reflow thrashing
       if (cache.current.text !== text) {
         document.documentElement.style.setProperty("--theme-text", text);
@@ -106,10 +100,6 @@ function ThemeController() {
       if (cache.current.cardBg !== cardBg) {
         document.documentElement.style.setProperty("--theme-card-bg", cardBg);
         cache.current.cardBg = cardBg;
-      }
-      if (cache.current.bgHex !== bgHex) {
-        document.documentElement.style.setProperty("--theme-bg", bgHex);
-        cache.current.bgHex = bgHex;
       }
       if (cache.current.titleGradient !== titleGradient) {
         document.documentElement.style.setProperty("--title-gradient", titleGradient);
@@ -199,17 +189,13 @@ function FloatingCrystals() {
 
   useFrame((state, delta) => {
     const o = scroll.offset;
-    // Fully visible 0.10–0.24, fades at edges
-    const enter = ss(0.08, 0.17, o);
-    const exit  = 1 - ss(0.22, 0.32, o);
+    // Fully visible in Section 2 (about section viewport: 0.15–0.34)
+    const enter = ss(0.15, 0.27, o);
+    const exit  = 1 - ss(0.28, 0.34, o);
     const vis   = enter * exit;
 
     refs.current.forEach((ref, i) => {
       if (!ref) return;
-      const c = crystals[i];
-      ref.position.y = c.pos[1] + Math.sin(state.clock.elapsedTime * c.speed + c.phase) * 0.4;
-      ref.rotation.x += delta * c.speed * 0.45;
-      ref.rotation.y += delta * c.speed * 0.65;
       if (ref.material) ref.material.opacity = vis * 0.88;
     });
   });
@@ -224,12 +210,10 @@ function FloatingCrystals() {
           position={c.pos}
           rotation={c.rot}
         >
-          <meshPhysicalMaterial
+          <meshStandardMaterial
             color="#e0f2fe"
-            metalness={0.1}
-            roughness={0.02}
-            clearcoat={1.0}
-            clearcoatRoughness={0.02}
+            metalness={0.8}
+            roughness={0.2}
             transparent
             opacity={0}
           />
@@ -239,184 +223,245 @@ function FloatingCrystals() {
   );
 }
 
-// ─── Floating Platinum Bubbles (Contact Zone) ──────────────────────────────
-function PlatinumBubbles() {
-  const scroll = useScroll();
-  const groupRef = useRef();
-  const bubbleRefs = useRef([]);
-
-  // Setup 4 large bubbles positioned at the far left and far right flanks of the form
-  const bubbles = useMemo(() => [
-    // Left side cluster (cX: -7.4, -6.9) - pushed far to the left margin
-    { scale: 0.85, cX: -7.4, cY: 0.5,  cZ: -3.5, rX: 0.45, rY: 0.45, speed: 0.6,  phase: 0,           wobbleSpeed: 2.8 },
-    { scale: 0.70, cX: -6.9, cY: -1.0, cZ: -3.5, rX: 0.40, rY: 0.40, speed: -0.8, phase: Math.PI / 2, wobbleSpeed: 2.2 },
-
-    // Right side cluster (cX: 7.4, 6.9) - pushed far to the right margin
-    { scale: 0.90, cX: 7.4,  cY: 0.5,  cZ: -3.5, rX: 0.45, rY: 0.45, speed: 0.5,  phase: Math.PI,     wobbleSpeed: 2.5 },
-    { scale: 0.75, cX: 6.9,  cY: -1.0, cZ: -3.5, rX: 0.40, rY: 0.40, speed: -0.7, phase: (3 * Math.PI)/2, wobbleSpeed: 1.8 }
-  ], []);
-
-  useFrame((state, delta) => {
-    const o = scroll.offset;
-    // Visible in the contact section: enter 0.50→0.65, active, fades out towards the end 0.82→0.96
-    const enter = ss(0.50, 0.65, o);
-    const exit  = 1 - ss(0.82, 0.96, o);
-    const v     = enter * exit;
-
-    if (groupRef.current) {
-      groupRef.current.visible = v > 0.002;
-    }
-
-    bubbleRefs.current.forEach((ref, i) => {
-      if (!ref) return;
-      const b = bubbles[i];
-      
-      // Calculate local orbit around the side centers
-      const angle = state.clock.elapsedTime * b.speed + b.phase;
-      
-      ref.position.x = b.cX + Math.cos(angle) * b.rX;
-      ref.position.y = b.cY + Math.sin(angle) * b.rY;
-      ref.position.z = b.cZ + Math.cos(angle * 1.5) * 0.4;
-      
-      // Organic liquid bubble wobble (dynamic scale distortions on X, Y, Z axes)
-      const wTime = state.clock.elapsedTime * b.wobbleSpeed + b.phase;
-      const sX = b.scale * (1.0 + Math.sin(wTime) * 0.14);
-      const sY = b.scale * (1.0 + Math.cos(wTime * 0.85) * 0.14);
-      const sZ = b.scale * (1.0 + Math.sin(wTime * 1.3) * 0.14);
-      
-      ref.scale.set(sX * v, sY * v, sZ * v);
-
-      if (ref.material) {
-        ref.material.opacity = v * 0.9;
-      }
-    });
-  });
-
+// ─── Static Platform Showcase Card (Featured Work) ───────────────────────────
+function StaticShowcaseCard({ platform, letter, service, likes, rotateY = 0, accentColor }) {
   return (
-    <group ref={groupRef}>
-      {bubbles.map((b, i) => (
-        <mesh key={i} ref={el => (bubbleRefs.current[i] = el)}>
-          <sphereGeometry args={[1, 64, 64]} />
-          <MeshDistortMaterial
-            color="#ffffff"
-            distort={0.52}
-            speed={1.8}
-            roughness={0.01}        // Mirror reflection
-            metalness={1.0}         // 100% metallic liquid chrome
-            transmission={0.0}      // Opaque liquid silver droplet
-            envMapIntensity={3.5}   // Highly polished white highlights
-            transparent={false}
-          />
-        </mesh>
-      ))}
-    </group>
+    <div 
+      className="relative w-full rounded-2xl border p-6 select-none overflow-hidden transition-all duration-300 hover:shadow-lg hover:scale-[1.03] backdrop-blur-sm pointer-events-auto h-[210px] flex flex-col justify-between"
+      style={{
+        transform: `perspective(800px) rotateY(${rotateY}deg)`,
+        transformStyle: "preserve-3d",
+        borderColor: "rgba(0, 0, 0, 0.08)",
+        background: "linear-gradient(135deg, rgba(255,255,255,0.06) 0%, rgba(255,255,255,0) 50%, rgba(0,0,0,0.04) 100%), var(--theme-card-bg, rgba(255,255,255,0.85))",
+        boxShadow: "0 12px 30px rgba(0, 0, 0, 0.05)",
+      }}
+    >
+      <div className="absolute left-0 top-0 bottom-0 w-1.5 rounded-l-2xl" style={{ backgroundColor: accentColor }} />
+      <div className="relative z-10 h-full flex flex-col justify-between text-left">
+        <div className="flex justify-between items-start w-full">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-full flex items-center justify-center font-bold text-sm text-white" style={{ backgroundColor: accentColor }}>
+              {letter}
+            </div>
+            <div>
+              <p className="text-xs font-bold" style={{ color: "var(--theme-text)" }}>@growthmint.agency</p>
+              <p className="text-[10px] text-slate-500 font-medium">{platform}</p>
+            </div>
+          </div>
+          <span className="text-[10px] font-bold text-slate-500 bg-slate-200/40 dark:bg-slate-700/30 px-2 py-0.5 rounded-full">Active</span>
+        </div>
+        <div className="mt-3">
+          <h3 className="text-base font-bold tracking-tight" style={{ color: "var(--theme-text)" }}>{service}</h3>
+          <p className="text-xs text-slate-500 mt-1 font-medium">Transforming your brand with AI 🚀</p>
+        </div>
+        <div className="flex justify-between items-center mt-3 pt-3 border-t border-slate-200/30 w-full text-[11px] font-semibold text-slate-500">
+          <span>❤ {likes} Likes</span>
+          <span>💬 Comment ↗ Share</span>
+        </div>
+      </div>
+    </div>
   );
 }
 
-// ─── High-Resolution HTML HUD Card Component ────────────────────────────────
-function HTMLHUDCard({ children, accentColor, positionClass, baseRotateY = 0, delay = 0 }) {
-  const cardRef = useRef(null);
-  
-  // Track cursor target angles
-  const mouseTargetX = useRef(0);
-  const mouseTargetY = useRef(0);
-  
-  // Motion values to bypass React state re-renders
-  const rotateXVal = useMotionValue(0);
-  const rotateYVal = useMotionValue(baseRotateY);
-  const yOffsetVal = useMotionValue(0);
-  
-  // High-performance spring dampeners
-  const rotateX = useSpring(rotateXVal, { damping: 22, stiffness: 220 });
-  const rotateY = useSpring(rotateYVal, { damping: 22, stiffness: 220 });
-  const yOffset = useSpring(yOffsetVal, { damping: 25, stiffness: 150 });
-  
-  const shinyX = useMotionValue(50);
-  const shinyY = useMotionValue(50);
-  const specularBg = useTransform([shinyX, shinyY], ([x, y]) => `radial-gradient(circle at ${x}% ${y}%, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0) 65%)`);
 
-  const handleMouseMove = (e) => {
-    if (!cardRef.current) return;
-    const rect = cardRef.current.getBoundingClientRect();
-    const width = rect.width;
-    const height = rect.height;
-    
-    // Convert cursor relative offset to target tilt angles (up to ±12deg)
-    const mX = e.clientX - rect.left - width / 2;
-    const mY = e.clientY - rect.top - height / 2;
-    mouseTargetX.current = -(mY / height) * 12;
-    mouseTargetY.current = (mX / width) * 12;
-    
-    shinyX.set(((e.clientX - rect.left) / width) * 100);
-    shinyY.set(((e.clientY - rect.top) / height) * 100);
-  };
+// ─── Performance detection hook ──────────────────────────────────────────────
+function usePerformanceFlags() {
+  const [isMobileOrSlow, setIsMobileOrSlow] = useState(false);
 
-  const handleMouseLeave = () => {
-    mouseTargetX.current = 0;
-    mouseTargetY.current = 0;
-    shinyX.set(50);
-    shinyY.set(50);
-  };
+  useEffect(() => {
+    const checkPerformance = () => {
+      if (typeof window === "undefined") return;
+      const ua = navigator.userAgent || navigator.vendor || window.opera;
+      const isMobileUA = /android|webos|iphone|ipad|ipod|blackberry|iemobile|opera mini/i.test(ua);
+      const isSmallScreen = window.innerWidth < 1024;
+      
+      // Basic check for WebGL support
+      let hasWebGL = false;
+      try {
+        const canvas = document.createElement("canvas");
+        hasWebGL = !!(window.WebGLRenderingContext && (canvas.getContext("webgl") || canvas.getContext("experimental-webgl")));
+      } catch (e) {
+        hasWebGL = false;
+      }
 
-  // Dynamically sway and float the card in synchronization with the WebGL clock
-  useFrame((state) => {
-    const time = state.clock.elapsedTime;
-    
-    // Slow, subtle organic rotation sway (simulating 3D environment breeze)
-    const swayY = Math.sin(time * 0.42 + delay * 1.8) * 2.2;
-    const swayX = Math.cos(time * 0.32 + delay * 1.8) * 1.2;
-    
-    // Slow organic vertical bobbing (up to 12px)
-    const floatY = Math.sin(time * 0.52 + delay * 2.4) * 12;
-    
-    // Accumulate base angle, user hover, and organic clock sway
-    rotateXVal.set(mouseTargetX.current + swayX);
-    rotateYVal.set(baseRotateY + mouseTargetY.current + swayY);
-    yOffsetVal.set(floatY);
-  });
+      setIsMobileOrSlow(isMobileUA || isSmallScreen || !hasWebGL);
+    };
+
+    checkPerformance();
+    window.addEventListener("resize", checkPerformance, { passive: true });
+    return () => window.removeEventListener("resize", checkPerformance);
+  }, []);
+
+  return isMobileOrSlow;
+}
+
+// ─── Fallback Hero Component for Mobile/Slow Devices ──────────────────────────
+function StaticHero() {
+  return (
+    <section className="relative min-h-screen flex flex-col items-center justify-center pt-24 pb-12 px-4 bg-slate-50 text-slate-900 overflow-hidden">
+      {/* Background radial glows */}
+      <div 
+        style={{
+          position: "absolute",
+          top: "-10%",
+          right: "-10%",
+          width: "60vw",
+          height: "60vw",
+          borderRadius: "50%",
+          background: "radial-gradient(circle, rgba(99,102,241,0.06) 0%, transparent 70%)",
+          filter: "blur(60px)",
+          pointerEvents: "none"
+        }} 
+      />
+      <div 
+        style={{
+          position: "absolute",
+          bottom: "-10%",
+          left: "-10%",
+          width: "60vw",
+          height: "60vw",
+          borderRadius: "50%",
+          background: "radial-gradient(circle, rgba(6,182,212,0.05) 0%, transparent 70%)",
+          filter: "blur(60px)",
+          pointerEvents: "none"
+        }} 
+      />
+
+      <div className="max-w-6xl w-full mx-auto flex flex-col items-center text-center relative z-10">
+        <p className="text-xs uppercase tracking-[0.5em] font-semibold text-indigo-600 mb-5">
+          AI-Powered Digital Agency
+        </p>
+        <h1 
+          className="text-5xl md:text-8xl font-bold tracking-tighter mb-6 text-slate-900 select-none"
+          style={{ filter: "drop-shadow(0 4px 8px rgba(0,0,0,0.05))" }}
+        >
+          GrowthMint
+        </h1>
+        <p className="text-lg md:text-xl max-w-2xl font-medium tracking-tight text-slate-600 mb-10">
+          We build futuristic 3D web apps, AI-driven brands &amp; growth systems.
+        </p>
+        
+        <div className="flex flex-col sm:flex-row gap-4 mb-16 items-center">
+          <a
+            href="#services"
+            onClick={(e) => {
+              e.preventDefault();
+              const target = document.getElementById("services");
+              if (target) {
+                target.scrollIntoView({ behavior: "smooth" });
+              }
+            }}
+            className="px-8 py-3.5 rounded-full text-sm font-bold bg-slate-900 text-white hover:bg-slate-800 shadow-md transition-all duration-300 w-full sm:w-auto"
+          >
+            Explore Services
+          </a>
+
+          <a
+            href="#contact"
+            onClick={(e) => {
+              e.preventDefault();
+              const target = document.getElementById("contact");
+              if (target) {
+                target.scrollIntoView({ behavior: "smooth" });
+              }
+            }}
+            className="px-8 py-3.5 rounded-full text-sm font-bold bg-white text-slate-850 border border-slate-200 hover:bg-slate-50 transition-all duration-300 w-full sm:w-auto"
+          >
+            Let's Talk
+          </a>
+        </div>
+
+
+      </div>
+    </section>
+  );
+}
+
+// ─── Fallback Work Component for Mobile/Slow Devices ──────────────────────────
+function StaticWork() {
+  const PLATFORMS = [
+    { name: "Instagram", letter: "IG", grad: "linear-gradient(135deg, #833ab4, #fd1d1d, #fcb045)", service: "🌐 Web Development", likes: "4.2K" },
+    { name: "LinkedIn",  letter: "in", grad: "linear-gradient(135deg, #0077b5, #004182)",            service: "📱 App Development",  likes: "1.8K" },
+    { name: "Twitter/X", letter: "X",  grad: "linear-gradient(135deg, #14171a, #2d2d2d)",            service: "🤖 AI Automation",    likes: "3.1K" },
+    { name: "Facebook",  letter: "f",  grad: "linear-gradient(135deg, #1877f2, #0a53b5)",            service: "🎨 Logo Design",      likes: "2.6K" },
+    { name: "Instagram", letter: "IG", grad: "linear-gradient(135deg, #f77737, #e1306c)",            service: "📈 Social Growth",    likes: "5.9K" },
+    { name: "YouTube",   letter: "▶",  grad: "linear-gradient(135deg, #ff0000, #cc0000)",            service: "✨ UI/UX Design",     likes: "2.2K" },
+  ];
 
   return (
-    <motion.div
-      initial={{ opacity: 0, scale: 0.97, y: 30 }}
-      whileInView={{ opacity: 1, scale: 1, y: 0 }}
-      viewport={{ once: true, amount: 0.08 }}
-      transition={{ duration: 0.7, ease: "easeOut" }}
-      style={{ perspective: 1000 }} // Apply perspective to the parent wrapper for realistic 3D depth distortion
-      className={`hidden xl:block absolute pointer-events-none ${positionClass}`}
-    >
-      <motion.div
-        ref={cardRef}
-        onMouseMove={handleMouseMove}
-        onMouseLeave={handleMouseLeave}
-        style={{
-          rotateX,
-          rotateY,
-          y: yOffset,
-          transformStyle: "preserve-3d",
-          background: "linear-gradient(135deg, rgba(255,255,255,0.06) 0%, rgba(255,255,255,0) 50%, rgba(0,0,0,0.04) 100%), var(--theme-card-bg, rgba(255,255,255,0.85))",
-          borderColor: "rgba(255, 255, 255, 0.22)",
-          boxShadow: "0 20px 40px rgba(0, 0, 0, 0.08), inset 0 1px 2px rgba(255, 255, 255, 0.4)",
-          backdropFilter: "blur(8px)",
-          WebkitBackdropFilter: "blur(8px)"
-        }}
-        className="w-72 h-44 rounded-2xl border p-4 select-none overflow-hidden transition-all duration-300 pointer-events-auto opacity-70 hover:opacity-100"
-      >
-        <motion.div 
-          className="absolute inset-0 rounded-2xl pointer-events-none opacity-45 mix-blend-overlay transition-opacity duration-300"
-          style={{ background: specularBg }}
-        />
-        <div className="absolute left-0 top-0 bottom-0 w-1.5 rounded-l-2xl" style={{ backgroundColor: accentColor }} />
-        <div className="relative z-10 h-full flex flex-col justify-between font-sans text-left">
-          {children}
+    <section className="py-20 bg-slate-950 text-white" id="work">
+      <div className="max-w-6xl mx-auto px-6">
+        <div className="text-center mb-16">
+          <p className="text-xs uppercase tracking-[0.45em] font-semibold text-cyan-400 mb-4">
+            Our Showcase
+          </p>
+          <h2 className="text-4xl md:text-6xl font-bold tracking-tighter mb-4 text-white">
+            Featured Work.
+          </h2>
+          <p className="max-w-xl mx-auto text-slate-400 text-base">
+            Explore our campaigns, interfaces, and development solutions built for global brands.
+          </p>
         </div>
-      </motion.div>
-    </motion.div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+          {PLATFORMS.map((p, i) => (
+            <div 
+              key={i}
+              className="rounded-2xl overflow-hidden border border-slate-800 bg-slate-900 flex flex-col shadow-lg transition-transform duration-300 hover:-translate-y-2 hover:border-slate-700"
+              style={{ minHeight: "420px" }}
+            >
+              {/* Header Bar */}
+              <div className="flex items-center gap-3 p-4 bg-slate-950 border-b border-slate-800">
+                <div 
+                  className="w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs text-white"
+                  style={{ background: p.grad }}
+                >
+                  {p.letter}
+                </div>
+                <div className="flex flex-col text-left">
+                  <span className="text-xs font-bold text-slate-200">@growthmint.agency</span>
+                  <span className="text-[10px] text-slate-500 font-medium">{p.name}</span>
+                </div>
+              </div>
+
+              {/* Graphic/Visual Block */}
+              <div 
+                className="flex-1 flex flex-col items-center justify-center p-6 relative select-none"
+                style={{ background: p.grad }}
+              >
+                <div className="absolute inset-0 bg-black/10" />
+                <span className="text-8xl font-black text-white/10 relative z-10">G</span>
+                <span className="text-base font-extrabold text-white/80 relative z-10 mt-2">GrowthMint</span>
+              </div>
+
+              {/* Body details */}
+              <div className="p-5 text-left bg-slate-900 flex-1 flex flex-col justify-between">
+                <div>
+                  <h3 className="text-lg font-bold text-white mb-1">{p.service}</h3>
+                  <p className="text-xs text-slate-400">Transform your brand with AI 🚀</p>
+                </div>
+
+                {/* Bottom Bar */}
+                <div className="flex items-center justify-between mt-6 pt-3 border-t border-slate-800 text-xs font-bold text-slate-450">
+                  <div className="flex items-center gap-3">
+                    <span className="text-rose-500 font-semibold">❤ {p.likes}</span>
+                    <span>💬 12</span>
+                  </div>
+                  <span>↗ Share</span>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
   );
 }
 
 export default function Scene3D() {
+  const isMobile = usePerformanceFlags();
+  const [is3DActive, setIs3DActive] = useState(false);
   const heroRef = useRef(null);
-  const [appReady, setAppReady] = useState(false);
   const [visible, setVisible] = useState({
     neural: true,
     mountains: false,
@@ -424,9 +469,11 @@ export default function Scene3D() {
     cards: false,
   });
 
-  const handlePreloaderComplete = useCallback(() => {
-    setAppReady(true);
-  }, []);
+  useEffect(() => {
+    if (!isMobile) {
+      setIs3DActive(true);
+    }
+  }, [isMobile]);
 
   const heroMouseX = useMotionValue(0);
   const heroMouseY = useMotionValue(0);
@@ -446,18 +493,49 @@ export default function Scene3D() {
     heroMouseY.set(0);
   };
 
-  return (
-    <>
-      {/* Premium Preloader — shown until site is ready */}
-      <Preloader onComplete={handlePreloaderComplete} />
+  if (!is3DActive || isMobile) {
+    return (
+      <div className="relative min-h-screen bg-slate-50 text-slate-900 font-sans">
+        <Navbar />
+        <Toaster position="top-center" />
+        <main>
+          <StaticHero />
 
-      {/* Main site — fades in after preloader */}
-      <motion.div
-        className="w-screen h-screen fixed inset-0 z-0"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: appReady ? 1 : 0 }}
-        transition={{ duration: 0.6, ease: "easeOut", delay: 0.1 }}
-      >
+          {/* Bridge: "Engineering the Future" */}
+          <div 
+            className="relative z-10 py-24 flex flex-col items-center justify-center text-center px-4" 
+            style={{ backgroundColor: "#09090f", color: "#ffffff" }}
+            id="about"
+          >
+            <p className="text-xs uppercase tracking-[0.45em] font-semibold text-slate-400 mb-4">
+              What We Do
+            </p>
+            <h2 className="text-4xl md:text-6xl font-bold tracking-tighter text-white">
+              Engineering<br />the Future.
+            </h2>
+            <div className="mt-8 w-px h-14 mx-auto bg-slate-800" />
+          </div>
+
+          {/* Services */}
+          <div className="relative z-10 py-16 bg-white" id="services">
+            <ServiceList />
+          </div>
+
+          {/* Work */}
+          <StaticWork />
+
+          {/* Contact */}
+          <div className="relative z-10 py-16 bg-white" id="contact">
+            <LeadForm />
+          </div>
+        </main>
+        <Footer />
+      </div>
+    );
+  }
+
+  return (
+    <div className="w-screen h-screen fixed inset-0 z-0">
       <Navbar />
       
       {/* Container wrapper for ThreeJS layout */}
@@ -478,31 +556,23 @@ export default function Scene3D() {
           <directionalLight position={[-6, 4, -6]} intensity={0.4} color="#aaccff" />
           <Environment preset="studio" />
 
-          {/* Slightly snappier scroll damping (0.22) to remove lag feel */}
-          <ScrollControls pages={6} damping={0.22} distance={1}>
+          {/* Snappy scroll damping (0.15) for smooth scroll matching */}
+          <ScrollControls pages={7.2} damping={0.15} distance={1}>
             <ThemeController />
             <CameraMover />
             <RenderController setVisibleStates={setVisible} />
 
             {/* Section 1 — AI Neural Network hero */}
-            {visible.neural && (
-              <>
-                <NeuralNetwork />
-                <FloatingCrystals />
-              </>
-            )}
+            {/* Removed NeuralNetwork per request */}
 
-            {/* Section 2 — Horror Mountain Range */}
-            {visible.mountains && <HorrorMountains />}
+            {/* Section 2 — Floating Crystals (in place of HorrorMountains) */}
+            {visible.mountains && <FloatingCrystals />}
 
-            {/* Section 3 — Earth Globe & Orbiting Satellites */}
-            {visible.earth && <SupercarScene />}
+            {/* Section 3 — Earth Globe (Removed per request) */}
 
-            {/* Section 4 — Social Media Feed */}
-            {visible.cards && <SocialCards />}
-
-            {/* Floating Chrome/Platinum Bubbles around the contact section */}
-            <PlatinumBubbles />
+            {/* Section 4 — Social Media Feed (Removed per request) */}
+            
+            {/* Floating Chrome/Platinum Bubbles (Removed per request) */}
 
             {/* HTML Overlay (contains text) */}
             <Scroll html style={{ width: "100%", height: "100%" }}>
@@ -512,156 +582,10 @@ export default function Scene3D() {
               <main>
                 {/* ── Hero ── */}
                 <section className="relative h-screen flex flex-col items-center justify-center text-center px-4 pointer-events-none">
-                  {/* GPU-Accelerated static glass backdrop mask layer - sits behind text but above 3D Canvas */}
-                  <div 
-                    style={{
-                      position: "absolute",
-                      inset: 0,
-                      zIndex: 0,
-                      backgroundColor: "rgba(255, 255, 255, 0.45)", // soft clean white fade
-                      backdropFilter: "blur(6px)",
-                      WebkitBackdropFilter: "blur(6px)",
-                      pointerEvents: "none"
-                    }}
-                  />
+                  {/* Interactive Antigravity Particle Network */}
+                  <ParticleNetwork />
 
-                  {/* Top-Left HUD Card: Client Trust */}
-                  <HTMLHUDCard accentColor="#6366f1" positionClass="top-24 left-24" baseRotateY={28} delay={0}>
-                    <div className="flex justify-between items-center w-full">
-                      <span className="text-[10px] font-bold tracking-wider text-indigo-500">CLIENT TRUST</span>
-                      <div className="flex items-center gap-1.5">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                        <span className="text-[9px] font-semibold text-slate-400">LIVE</span>
-                      </div>
-                    </div>
-                    <div className="flex items-baseline gap-2 mt-1">
-                      <span className="text-4xl font-extrabold tracking-tight" style={{ color: "var(--theme-text)" }}>100+</span>
-                      <span className="text-[11px] font-semibold text-slate-500">Brands Trust GrowthMint</span>
-                    </div>
-                    <div className="w-full mt-2">
-                      <div className="w-full h-1.5 bg-indigo-500/10 rounded-full overflow-hidden">
-                        <div className="h-full bg-indigo-500 rounded-full w-[88%]" />
-                      </div>
-                      <div className="flex justify-between items-center mt-1 text-[9px] font-medium text-slate-450">
-                        <span>89% Satisfaction Rate</span>
-                        <span>★★★★★</span>
-                      </div>
-                    </div>
-                    <div className="flex items-center justify-between mt-2 pt-2 border-t border-slate-500/10 w-full">
-                      <div className="flex -space-x-1.5">
-                        {["#6366f1","#10b981","#f59e0b","#3b82f6","#ec4899"].map((col, i) => (
-                          <div 
-                            key={i} 
-                            className="w-5 h-5 rounded-full border border-white dark:border-slate-800 flex items-center justify-center text-[8px] font-bold text-white shadow-sm"
-                            style={{ backgroundColor: col }}
-                          >
-                            {["A","B","C","D","E"][i]}
-                          </div>
-                        ))}
-                      </div>
-                      <span className="text-[10px] font-medium text-slate-400">+95 more brands</span>
-                    </div>
-                  </HTMLHUDCard>
 
-                  {/* Top-Right HUD Card: Growth Analytics */}
-                  <HTMLHUDCard accentColor="#10b981" positionClass="top-24 right-24" baseRotateY={-28} delay={0.5}>
-                    <div className="flex justify-between items-center w-full">
-                      <span className="text-[10px] font-bold tracking-wider text-emerald-500">GROWTH ANALYTICS</span>
-                      <div className="flex items-center gap-1.5">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                        <span className="text-[9px] font-semibold text-slate-400">TRACKED</span>
-                      </div>
-                    </div>
-                    <div className="flex items-baseline gap-2 mt-1">
-                      <span className="text-4xl font-extrabold tracking-tight text-emerald-500">+340%</span>
-                      <span className="text-[11px] font-semibold text-slate-500">Avg Client Growth</span>
-                    </div>
-                    <div className="flex items-end justify-between gap-3 h-14 mt-2 w-full">
-                      {[0.35, 0.50, 0.65, 0.82, 1.0].map((h, i) => (
-                        <div key={i} className="flex-1 flex flex-col items-center h-full justify-end">
-                          <div className="w-full bg-slate-500/5 rounded-t-sm relative h-full flex flex-col justify-end overflow-hidden">
-                            <div 
-                              className="w-full rounded-t-sm" 
-                              style={{ 
-                                height: `${h * 100}%`,
-                                background: "linear-gradient(to top, rgba(16,185,129,0.3), rgba(16,185,129,1))" 
-                              }} 
-                            />
-                          </div>
-                          <span className="text-[8px] font-semibold text-slate-400 mt-1">{["Feb","Mar","Apr","May","Jun"][i]}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </HTMLHUDCard>
-
-                  {/* Bottom-Left HUD Card: Client Reviews */}
-                  <HTMLHUDCard accentColor="#f59e0b" positionClass="bottom-24 left-24" baseRotateY={22} delay={1.0}>
-                    <div className="flex justify-between items-center w-full">
-                      <span className="text-[10px] font-bold tracking-wider text-amber-500">CLIENT REVIEWS</span>
-                      <div className="flex items-center gap-1.5">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                        <span className="text-[9px] font-semibold text-slate-400">VERIFIED</span>
-                      </div>
-                    </div>
-                    <div className="flex items-baseline gap-2 mt-1">
-                      <span className="text-4xl font-extrabold tracking-tight" style={{ color: "var(--theme-text)" }}>4.9</span>
-                      <span className="text-xl text-amber-500">★</span>
-                      <span className="text-[11px] font-semibold text-slate-500">127 Reviews</span>
-                    </div>
-                    <div className="flex flex-col gap-1.5 mt-2 w-full">
-                      {[
-                        { name: "Rahul M.", review: "Best agency ever!" },
-                        { name: "Sara K.", review: "Incredible ROI guaranteed" }
-                      ].map((r, i) => (
-                        <div 
-                          key={i} 
-                          className="flex items-center justify-between px-2 py-0.5 rounded-lg border border-amber-500/10 bg-amber-500/5 text-[9px] font-medium w-full"
-                        >
-                          <span className="font-bold text-amber-600">{r.name}</span>
-                          <span className="text-slate-500 italic max-w-[120px] truncate">"{r.review}"</span>
-                          <span className="text-amber-500">★★★★★</span>
-                        </div>
-                      ))}
-                    </div>
-                  </HTMLHUDCard>
-
-                  {/* Bottom-Right HUD Card: Project Dashboard */}
-                  <HTMLHUDCard accentColor="#3b82f6" positionClass="bottom-24 right-24" baseRotateY={-22} delay={1.5}>
-                    <div className="flex justify-between items-center w-full">
-                      <span className="text-[10px] font-bold tracking-wider text-blue-500">PROJECT DASHBOARD</span>
-                      <div className="flex items-center gap-1.5">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                        <span className="text-[9px] font-semibold text-slate-400">ACTIVE</span>
-                      </div>
-                    </div>
-                    <div className="flex items-center justify-between mt-1 pt-1 w-full">
-                      <div className="flex flex-col">
-                        <span className="text-2xl font-extrabold tracking-tight" style={{ color: "var(--theme-text)" }}>47</span>
-                        <span className="text-[9px] font-semibold text-blue-500 uppercase">Active Projects</span>
-                      </div>
-                      <div className="w-px h-8 bg-slate-500/15" />
-                      <div className="flex flex-col text-right">
-                        <span className="text-2xl font-extrabold tracking-tight" style={{ color: "var(--theme-text)" }}>12</span>
-                        <span className="text-[9px] font-semibold text-slate-400 uppercase">Countries</span>
-                      </div>
-                    </div>
-                    <div className="flex flex-col gap-1 w-full mt-2 border-t border-slate-500/10 pt-2">
-                      {[
-                        { label: "Web Development", pct: 92, col: "#6366f1" },
-                        { label: "AI Automation", pct: 78, col: "#10b981" }
-                      ].map((s, i) => (
-                        <div key={i} className="w-full">
-                          <div className="flex justify-between text-[8px] font-semibold text-slate-400 mb-0.5">
-                            <span>{s.label}</span>
-                            <span style={{ color: s.col }}>{s.pct}%</span>
-                          </div>
-                          <div className="w-full h-1 bg-slate-500/5 rounded-full overflow-hidden">
-                            <div className="h-full rounded-full" style={{ width: `${s.pct}%`, backgroundColor: s.col }} />
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </HTMLHUDCard>
 
                   {/* ── 3D Pop-Out Hero Heading Block ── */}
                   <motion.div
@@ -780,25 +704,47 @@ export default function Scene3D() {
 
                 {/* ── Services ── */}
                 <div className="relative z-10 pb-[18vh]" id="services">
-                  <ServiceList />
+                  {/* Interactive Antigravity Particle Network Background in place of Globe */}
+                  <ParticleNetwork />
+                  <div className="relative z-10">
+                    <ServiceList />
+                  </div>
                 </div>
 
                 {/* ── Featured Work (Social Proof Section) ── */}
                 <div className="relative z-10 py-[12vh] flex flex-col items-center justify-center text-center px-4" id="work">
-                  <p className="text-xs uppercase tracking-[0.45em] font-semibold mb-4 transition-colors duration-700" style={{ color: "var(--theme-text-muted)" }}>
-                    Our Showcase
-                  </p>
-                  <h2 className="text-4xl md:text-6xl font-bold tracking-tighter mb-6 transition-colors duration-700" style={{ color: "var(--theme-text)" }}>
-                    Featured Work.
-                  </h2>
-                  <p className="max-w-xl mx-auto text-lg transition-colors duration-300" style={{ color: "var(--theme-text-muted)" }}>
-                    Interact with our live 3D social campaign grids floating in the space below.
-                  </p>
+                  {/* Interactive Antigravity Particle Network Background in place of 3D Cards */}
+                  <ParticleNetwork />
+                  <div className="relative z-10 w-full max-w-7xl mx-auto">
+                    <p className="text-xs uppercase tracking-[0.45em] font-semibold mb-4 transition-colors duration-700" style={{ color: "var(--theme-text-muted)" }}>
+                      Our Showcase
+                    </p>
+                    <h2 className="text-4xl md:text-6xl font-bold tracking-tighter mb-6 transition-colors duration-700" style={{ color: "var(--theme-text)" }}>
+                      Featured Work.
+                    </h2>
+                    <p className="max-w-xl mx-auto text-lg transition-colors duration-300 mb-12" style={{ color: "var(--theme-text-muted)" }}>
+                      Interact with our live social campaign highlight cards floating in the space below.
+                    </p>
+                    
+                    {/* Showcase cards grid */}
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-8 w-full">
+                      <StaticShowcaseCard platform="Instagram" letter="IG" service="🌐 Web Development" likes="4.2K" rotateY={8} accentColor="#e1306c" />
+                      <StaticShowcaseCard platform="LinkedIn" letter="in" service="📱 App Development" likes="1.8K" rotateY={-6} accentColor="#0077b5" />
+                      <StaticShowcaseCard platform="Twitter/X" letter="X" service="🤖 AI Automation" likes="3.1K" rotateY={5} accentColor="#000000" />
+                      <StaticShowcaseCard platform="Facebook" letter="f" service="🎨 Logo Design" likes="2.6K" rotateY={-8} accentColor="#1877f2" />
+                      <StaticShowcaseCard platform="Instagram" letter="IG" service="📈 Social Growth" likes="5.9K" rotateY={6} accentColor="#833ab4" />
+                      <StaticShowcaseCard platform="YouTube" letter="▶" service="✨ UI/UX Design" likes="2.2K" rotateY={-5} accentColor="#ff0000" />
+                    </div>
+                  </div>
                 </div>
 
                 {/* ── Contact ── */}
                 <div className="relative z-10 py-[8vh]" id="contact">
-                  <LeadForm />
+                  {/* Interactive Antigravity Particle Network Background in place of Bubbles */}
+                  <ParticleNetwork />
+                  <div className="relative z-10">
+                    <LeadForm />
+                  </div>
                 </div>
               </main>
 
@@ -808,7 +754,6 @@ export default function Scene3D() {
         </ScrollControls>
       </Canvas>
       </div>
-      </motion.div>
-    </>
+    </div>
   );
 }

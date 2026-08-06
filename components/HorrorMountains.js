@@ -57,13 +57,6 @@ function Particles({ count, pointsRef }) {
     return g;
   }, [data]);
 
-  // Slowly drift and rotate the particles using GPU transform instead of updating 900 coordinates on CPU
-  useFrame((state) => {
-    if (ref.current) {
-      ref.current.rotation.y = state.clock.elapsedTime * 0.035;
-      ref.current.position.y = Math.sin(state.clock.elapsedTime * 0.2) * 1.5;
-    }
-  });
 
   return (
     <points ref={ref} geometry={geo}>
@@ -71,10 +64,6 @@ function Particles({ count, pointsRef }) {
     </points>
   );
 }
-
-const nearGeo  = typeof window !== "undefined" ? makeMountain(85, 45, 100, 45, 0.22, 1.5) : null;
-const midGeo   = typeof window !== "undefined" ? makeMountain(85, 45, 80,  35, 0.17, 1.05) : null;
-const farGeo   = typeof window !== "undefined" ? makeMountain(85, 45, 60,  25, 0.13, 0.65) : null;
 
 export default function HorrorMountains() {
   const scroll = useScroll();
@@ -99,9 +88,11 @@ export default function HorrorMountains() {
     }
   }, [rockNormal]);
 
-  const near = useMemo(() => nearGeo || makeMountain(85, 45, 100, 45, 0.22, 1.5), []);
-  const mid  = useMemo(() => midGeo  || makeMountain(85, 45, 80,  35, 0.17, 1.05), []);
-  const far  = useMemo(() => farGeo  || makeMountain(85, 45, 60,  25, 0.13, 0.65), []);
+  // Generate mountains inside useMemo so it only runs when mounting this component,
+  // preventing blocking initial page load, and with optimized segment counts.
+  const near = useMemo(() => makeMountain(85, 45, 64, 32, 0.22, 1.5), []);
+  const mid  = useMemo(() => makeMountain(85, 45, 48, 24, 0.17, 1.05), []);
+  const far  = useMemo(() => makeMountain(85, 45, 32, 16, 0.13, 0.65), []);
 
   useFrame((state, delta) => {
     const o = scroll.offset;
@@ -130,15 +121,6 @@ export default function HorrorMountains() {
       moonMaterialRef.current.emissiveIntensity = 1.3 + Math.sin(state.clock.elapsedTime * 0.7) * 0.35;
     }
 
-    // Animated drifting fog mists
-    fogRefs.current.forEach((fog, i) => {
-      if (fog) {
-        // Slow horizontal drifting
-        fog.position.x = Math.sin(state.clock.elapsedTime * 0.12 + i * 1.5) * 2.5;
-        // Slow vertical float bobbing
-        fog.position.y = 3 + i * 0.4 + Math.cos(state.clock.elapsedTime * 0.22 + i * 2.0) * 0.2;
-      }
-    });
 
     // Fade ash particles
     if (pointsRef.current && pointsRef.current.material) {
